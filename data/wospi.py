@@ -2090,7 +2090,7 @@ def writeWxIconFile(fileName='wxIcon.html'):
     f = open(fileName, 'w')
     s = '<div class="forecastIcon">\n'
     s += '<a href="./index.shtml">\n'
-    s += '<img src="./images/wxIcon_%d.png" alt="%s"/>\n' % (fc, ft)
+    s += '<img src="./images/wxIcon_%d.png" alt="%s">\n' % (fc, ft)
     s += '</a>\n'
     s += '</div>\n'
     f.write(s)
