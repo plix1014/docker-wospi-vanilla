@@ -96,7 +96,9 @@ def blinkOnce():
 
 
 def FtoC(f):
-    """Convert degrees Fahrenheit to degrees Celsius."""
+    """Convert degrees Fahrenheit to degrees Celsius. None (no data) stays None."""
+    if f is None:
+        return None
     return round((f - 32) * 5 / 9, 1)
 
 
@@ -727,11 +729,14 @@ def readWxData():
         wxDict['BAROTRENDTEXT'] = t
         j = wxDict['BAROMETER_INHG'] = round(struct.unpack_from('H', s, 5)[0] / 1000.0, 2)
         wxDict['BAROMETER_HPA'] = round(j * 33.8639, 1)
-        j = wxDict['INTEMP_F'] = struct.unpack_from('H', s, 7)[0] / 10.0
+        j = wxDict['INTEMP_F'] = unpackTemp(s, 7, 10.0)
         wxDict['INTEMP_C'] = FtoC(j)
         wxDict['INHUM_P'] = struct.unpack_from('B', s, 9)[0]
-        j = wxDict['OUTTEMP_F'] = struct.unpack_from('H', s, 10)[0] / 10.0
+        j = wxDict['OUTTEMP_F'] = unpackTemp(s, 10, 10.0)
         wxDict['OUTTEMP_C'] = FtoC(j)
+        if j is None:
+            print(tStamp() + 'No outside temperature available from the console.')
+            wxDict['DATAERROR'] = True
         j = wxDict['AVGWIND10_MPH'] = struct.unpack_from('B', s, 13)[0]
         if j > 300:
             j = 0
@@ -1298,21 +1303,21 @@ def readLoop2():
             wxDict['RAINFALL15_MM'] = inToMm(struct.unpack_from('H', s, 50)[0] * 0.01)
             wxDict['RAINFALL60_MM'] = inToMm(struct.unpack_from('H', s, 52)[0] * 0.01)
             wxDict['RAINFALL24H_MM'] = inToMm(struct.unpack_from('H', s, 56)[0] * 0.01)
-        j = wxDict['WC_F'] = struct.unpack_from('H', s, 35)[0] / 1.0
+        j = wxDict['WC_F'] = unpackTemp(s, 35)
         wxDict['WC_C'] = FtoC(j)
-        if wxDict['WC_F'] > wxDict['OUTTEMP_F']:
+        if j is None or wxDict['OUTTEMP_F'] is None or j > wxDict['OUTTEMP_F']:
             wxDict['WC_F'] = wxDict['OUTTEMP_F']
             wxDict['WC_C'] = wxDict['OUTTEMP_C']
-        j = wxDict['DEWPOINT_F'] = struct.unpack_from('H', s, 28)[0] / 1.0
+        j = wxDict['DEWPOINT_F'] = unpackTemp(s, 28)
         wxDict['DEWPOINT_C'] = FtoC(j)
-        if wxDict['DEWPOINT_C'] > 100:
-            print(tStamp() + 'Value out of range (manually verify console value) : DEWPOINT_C = %d.' % wxDict['DEWPOINT_C'])
-            wxDict['DEWPOINT_C'] = -1
-            wxDict['DEWPOINT_F'] = -1
+        if j is None or wxDict['DEWPOINT_C'] > 100:
+            print(tStamp() + 'Value out of range (manually verify console value) : DEWPOINT_C = %s.' % wxDict['DEWPOINT_C'])
+            wxDict['DEWPOINT_C'] = None
+            wxDict['DEWPOINT_F'] = None
             wxDict['DATAERROR'] = True
-        j = wxDict['THSW_F'] = struct.unpack_from('H', s, 37)[0] / 1.0
+        j = wxDict['THSW_F'] = unpackTemp(s, 37)
         wxDict['THSW_C'] = FtoC(j)
-        j = wxDict['HINDEX_F'] = struct.unpack_from('H', s, 33)[0] / 1.0
+        j = wxDict['HINDEX_F'] = unpackTemp(s, 33)
         wxDict['HINDEX_C'] = FtoC(j)
 
     else:
@@ -1400,6 +1405,22 @@ def unpackTime(theString, offset):
     return theTime
 
 
+def unpackTemp(theString: bytes, offset: int, scale: float = 1.0) -> float | None:
+    """Returns signed 16-bit temperature at offset, or None if the console has no data."""
+    j = struct.unpack_from('h', theString, offset)[0]
+    # 0x7FFF marks a missing current value or minimum, 0x8000 a missing maximum
+    if j in (32767, -32768):
+        return None
+    return j / scale
+
+
+def formatTemp(tempC: float | None, tempF: float | None, decimalsF: int = 1) -> str:
+    """Returns Celsius/Fahrenheit text for the min/max report, or n/a if there is no data."""
+    if tempC is None or tempF is None:
+        return '  n/a'
+    return '%5.1f*C / %.*f*F' % (tempC, decimalsF, tempF)
+
+
 def hiLows():
     """Read HILOWS packet from the console, populate global wxMinMax dictionary."""
     global HL
@@ -1465,31 +1486,31 @@ def hiLows():
     wxMinMax['WINDSPEED_YEAR_MAX_KTS'] = round(wxMinMax['WINDSPEED_YEAR_MAX_MPH'] * 0.868976, 1)
     wxMinMax['WINDSPEED_YEAR_MAX_MSEC'] = round(wxMinMax['WINDSPEED_YEAR_MAX_MPH'] * 0.44704, 1)
     wxMinMax['WINDSPEED_MAX_TIME'] = unpackTime(t, 18)
-    j = wxMinMax['OUTTEMP_DAY_MIN_F'] = struct.unpack_from('H', t, 48)[0] / 10.0
+    j = wxMinMax['OUTTEMP_DAY_MIN_F'] = unpackTemp(t, 48, 10.0)
     wxMinMax['OUTTEMP_DAY_MIN_C'] = FtoC(j)
-    j = wxMinMax['OUTTEMP_DAY_MAX_F'] = struct.unpack_from('H', t, 50)[0] / 10.0
+    j = wxMinMax['OUTTEMP_DAY_MAX_F'] = unpackTemp(t, 50, 10.0)
     wxMinMax['OUTTEMP_DAY_MAX_C'] = FtoC(j)
-    j = wxMinMax['OUTTEMP_MONTH_MIN_F'] = struct.unpack_from('H', t, 58)[0] / 10.0
+    j = wxMinMax['OUTTEMP_MONTH_MIN_F'] = unpackTemp(t, 58, 10.0)
     wxMinMax['OUTTEMP_MONTH_MIN_C'] = FtoC(j)
-    j = wxMinMax['OUTTEMP_MONTH_MAX_F'] = struct.unpack_from('H', t, 56)[0] / 10.0
+    j = wxMinMax['OUTTEMP_MONTH_MAX_F'] = unpackTemp(t, 56, 10.0)
     wxMinMax['OUTTEMP_MONTH_MAX_C'] = FtoC(j)
-    j = wxMinMax['OUTTEMP_YEAR_MIN_F'] = struct.unpack_from('H', t, 62)[0] / 10.0
+    j = wxMinMax['OUTTEMP_YEAR_MIN_F'] = unpackTemp(t, 62, 10.0)
     wxMinMax['OUTTEMP_YEAR_MIN_C'] = FtoC(j)
-    j = wxMinMax['OUTTEMP_YEAR_MAX_F'] = struct.unpack_from('H', t, 60)[0] / 10.0
+    j = wxMinMax['OUTTEMP_YEAR_MAX_F'] = unpackTemp(t, 60, 10.0)
     wxMinMax['OUTTEMP_YEAR_MAX_C'] = FtoC(j)
     wxMinMax['OUTTEMP_MAX_TIME'] = unpackTime(t, 54)
     wxMinMax['OUTTEMP_MIN_TIME'] = unpackTime(t, 52)
-    j = wxMinMax['DEWPOINT_DAY_MIN_F'] = struct.unpack_from('H', t, 64)[0] / 1.0
+    j = wxMinMax['DEWPOINT_DAY_MIN_F'] = unpackTemp(t, 64)
     wxMinMax['DEWPOINT_DAY_MIN_C'] = FtoC(j)
-    j = wxMinMax['DEWPOINT_DAY_MAX_F'] = struct.unpack_from('H', t, 66)[0] / 1.0
+    j = wxMinMax['DEWPOINT_DAY_MAX_F'] = unpackTemp(t, 66)
     wxMinMax['DEWPOINT_DAY_MAX_C'] = FtoC(j)
-    j = wxMinMax['DEWPOINT_MONTH_MIN_F'] = struct.unpack_from('H', t, 74)[0] / 1.0
+    j = wxMinMax['DEWPOINT_MONTH_MIN_F'] = unpackTemp(t, 74)
     wxMinMax['DEWPOINT_MONTH_MIN_C'] = FtoC(j)
-    j = wxMinMax['DEWPOINT_MONTH_MAX_F'] = struct.unpack_from('H', t, 72)[0] / 1.0
+    j = wxMinMax['DEWPOINT_MONTH_MAX_F'] = unpackTemp(t, 72)
     wxMinMax['DEWPOINT_MONTH_MAX_C'] = FtoC(j)
-    j = wxMinMax['DEWPOINT_YEAR_MIN_F'] = struct.unpack_from('H', t, 78)[0] / 1.0
+    j = wxMinMax['DEWPOINT_YEAR_MIN_F'] = unpackTemp(t, 78)
     wxMinMax['DEWPOINT_YEAR_MIN_C'] = FtoC(j)
-    j = wxMinMax['DEWPOINT_YEAR_MAX_F'] = struct.unpack_from('H', t, 76)[0] / 1.0
+    j = wxMinMax['DEWPOINT_YEAR_MAX_F'] = unpackTemp(t, 76)
     wxMinMax['DEWPOINT_YEAR_MAX_C'] = FtoC(j)
     wxMinMax['DEWPOINT_MIN_TIME'] = unpackTime(t, 68)
     wxMinMax['DEWPOINT_MAX_TIME'] = unpackTime(t, 70)
@@ -1532,13 +1553,14 @@ def hiLows():
         wxMinMax['RAINRATE_MAX_TIME'] = '00:00'
     else:
         wxMinMax['RAINRATE_MAX_TIME'] = unpackTime(t, 119)
-    if wxMinMax['OUTTEMP_DAY_MAX_C'] < -1.0:
+    dayMax = wxMinMax['OUTTEMP_DAY_MAX_C']
+    if dayMax is not None and dayMax < -1.0:
         wxDict['FREEZE'] = True
     else:
         wxDict['FREEZE'] = False
     print(tStamp() + 'Setting FREEZE flag: ' + str(wxDict['FREEZE']))
     wxDict['CONDENSATION'] = False
-    if wxDict['OUTTEMP_C'] < 5 and wxMinMax['OUTTEMP_DAY_MAX_C'] > -0.5 and wxDict['FREEZE'] == False:
+    if wxDict['OUTTEMP_C'] < 5 and dayMax is not None and dayMax > -0.5 and wxDict['FREEZE'] == False:
         if wxDict['DAYRAIN_MM'] < 0.3 and wxDict['DAYRAIN_MM'] > 0.0 and wxDict['OUTHUM_P'] > 85:
             wxDict['CONDENSATION'] = True
     print(tStamp() + 'Setting CONDENSATION flag: ' + str(wxDict['CONDENSATION']))
@@ -1593,46 +1615,46 @@ def writeWxMinMaxAsText(fileName='minmax.txt'):
     s = "<b>TEMPERATURE</b>  (Today's MIN @ %s LT, MAX @ %s LT)\n" % (wxMinMax['OUTTEMP_MIN_TIME'], wxMinMax['OUTTEMP_MAX_TIME'])
     f.write(s)
     s = ' Today       '
-    s += 'MIN %5.1f*C / %.1f*F' % (wxMinMax['OUTTEMP_DAY_MIN_C'], wxMinMax['OUTTEMP_DAY_MIN_F'])
+    s += 'MIN ' + formatTemp(wxMinMax['OUTTEMP_DAY_MIN_C'], wxMinMax['OUTTEMP_DAY_MIN_F'])
     s = padTextRight(s, midRow, ' ')
-    s += 'MAX %5.1f*C / %.1f*F' % (wxMinMax['OUTTEMP_DAY_MAX_C'], wxMinMax['OUTTEMP_DAY_MAX_F'])
+    s += 'MAX ' + formatTemp(wxMinMax['OUTTEMP_DAY_MAX_C'], wxMinMax['OUTTEMP_DAY_MAX_F'])
     s += '\n'
     s = s.replace('*', '&deg;')
     f.write(s)
     s = padTextRight(' ' + PRESENTMONTH, 13, ' ')
-    s += 'MIN %5.1f*C / %.1f*F' % (wxMinMax['OUTTEMP_MONTH_MIN_C'], wxMinMax['OUTTEMP_MONTH_MIN_F'])
+    s += 'MIN ' + formatTemp(wxMinMax['OUTTEMP_MONTH_MIN_C'], wxMinMax['OUTTEMP_MONTH_MIN_F'])
     s = padTextRight(s, midRow, ' ')
-    s += 'MAX %5.1f*C / %.1f*F' % (wxMinMax['OUTTEMP_MONTH_MAX_C'], wxMinMax['OUTTEMP_MONTH_MAX_F'])
+    s += 'MAX ' + formatTemp(wxMinMax['OUTTEMP_MONTH_MAX_C'], wxMinMax['OUTTEMP_MONTH_MAX_F'])
     s += '\n'
     s = s.replace('*', '&deg;')
     f.write(s)
     s = ' This Year   '
-    s += 'MIN %5.1f*C / %.1f*F' % (wxMinMax['OUTTEMP_YEAR_MIN_C'], wxMinMax['OUTTEMP_YEAR_MIN_F'])
+    s += 'MIN ' + formatTemp(wxMinMax['OUTTEMP_YEAR_MIN_C'], wxMinMax['OUTTEMP_YEAR_MIN_F'])
     s = padTextRight(s, midRow, ' ')
-    s += 'MAX %5.1f*C / %.1f*F' % (wxMinMax['OUTTEMP_YEAR_MAX_C'], wxMinMax['OUTTEMP_YEAR_MAX_F'])
+    s += 'MAX ' + formatTemp(wxMinMax['OUTTEMP_YEAR_MAX_C'], wxMinMax['OUTTEMP_YEAR_MAX_F'])
     s += '\n\n'
     s = s.replace('*', '&deg;')
     f.write(s)
     s = "<b>DEW POINT</b>    (Today's MIN @ %s LT, MAX @ %s LT)\n" % (wxMinMax['DEWPOINT_MIN_TIME'], wxMinMax['DEWPOINT_MAX_TIME'])
     f.write(s)
     s = ' Today       '
-    s += 'MIN %5.1f*C / %.0f*F' % (wxMinMax['DEWPOINT_DAY_MIN_C'], wxMinMax['DEWPOINT_DAY_MIN_F'])
+    s += 'MIN ' + formatTemp(wxMinMax['DEWPOINT_DAY_MIN_C'], wxMinMax['DEWPOINT_DAY_MIN_F'], 0)
     s = padTextRight(s, midRow, ' ')
-    s += 'MAX %5.1f*C / %.0f*F' % (wxMinMax['DEWPOINT_DAY_MAX_C'], wxMinMax['DEWPOINT_DAY_MAX_F'])
+    s += 'MAX ' + formatTemp(wxMinMax['DEWPOINT_DAY_MAX_C'], wxMinMax['DEWPOINT_DAY_MAX_F'], 0)
     s += '\n'
     s = s.replace('*', '&deg;')
     f.write(s)
     s = padTextRight(' ' + PRESENTMONTH, 13, ' ')
-    s += 'MIN %5.1f*C / %.0f*F' % (wxMinMax['DEWPOINT_MONTH_MIN_C'], wxMinMax['DEWPOINT_MONTH_MIN_F'])
+    s += 'MIN ' + formatTemp(wxMinMax['DEWPOINT_MONTH_MIN_C'], wxMinMax['DEWPOINT_MONTH_MIN_F'], 0)
     s = padTextRight(s, midRow, ' ')
-    s += 'MAX %5.1f*C / %.0f*F' % (wxMinMax['DEWPOINT_MONTH_MAX_C'], wxMinMax['DEWPOINT_MONTH_MAX_F'])
+    s += 'MAX ' + formatTemp(wxMinMax['DEWPOINT_MONTH_MAX_C'], wxMinMax['DEWPOINT_MONTH_MAX_F'], 0)
     s += '\n'
     s = s.replace('*', '&deg;')
     f.write(s)
     s = ' This Year   '
-    s += 'MIN %5.1f*C / %.0f*F' % (wxMinMax['DEWPOINT_YEAR_MIN_C'], wxMinMax['DEWPOINT_YEAR_MIN_F'])
+    s += 'MIN ' + formatTemp(wxMinMax['DEWPOINT_YEAR_MIN_C'], wxMinMax['DEWPOINT_YEAR_MIN_F'], 0)
     s = padTextRight(s, midRow, ' ')
-    s += 'MAX %5.1f*C / %.0f*F' % (wxMinMax['DEWPOINT_YEAR_MAX_C'], wxMinMax['DEWPOINT_YEAR_MAX_F'])
+    s += 'MAX ' + formatTemp(wxMinMax['DEWPOINT_YEAR_MAX_C'], wxMinMax['DEWPOINT_YEAR_MAX_F'], 0)
     s += '\n\n'
     s = s.replace('*', '&deg;')
     f.write(s)
@@ -1740,7 +1762,10 @@ def writeWxMinMaxAsText(fileName='minmax.txt'):
         f.write(' ISS Battery Status .. : REPLACE (%d)\n' % wxDict['BATTERYSTATUS'])
     f.write(' Console Model ....... : %s\n' % wxDict['STATIONMODEL'])
     f.write(' Console Voltage ..... : %3.1f\n' % wxDict['VOLTAGE'])
-    f.write(' Console Temperature . : %.1f&deg;C / %.1f &deg;F   RH: %d %% \n' % (wxDict['INTEMP_C'], wxDict['INTEMP_F'], wxDict['INHUM_P']))
+    if wxDict['INTEMP_F'] is None:
+        f.write(' Console Temperature . : n/a   RH: %d %% \n' % wxDict['INHUM_P'])
+    else:
+        f.write(' Console Temperature . : %.1f&deg;C / %.1f &deg;F   RH: %d %% \n' % (wxDict['INTEMP_C'], wxDict['INTEMP_F'], wxDict['INHUM_P']))
     f.write(' Console RXCHECK ..... : %s \n' % decodeRXCHECK(wxDict['RXCHECK']))
     f.write(' Software Version .... : %s\n' % PROGRAMVERSION)
     f.write(' System Uptime ....... : %s' % uptime)
@@ -1787,15 +1812,21 @@ def writeWxDataAsText(fileName='wxdata.txt'):
     f.write('\n')
     f.write('\n')
     f.write('<b>TEMPERATURE and HUMIDITY</b>\n')
-    f.write(' Outside Air Temperature ..... : %4.1f&deg;C  /  %4.1f&deg;F\n' % (wxDict['OUTTEMP_C'], wxDict['OUTTEMP_F']))
-    if LPS:
+    if wxDict['OUTTEMP_F'] is None:
+        f.write(' Outside Air Temperature ..... : Not available/sensor error.\n')
+    else:
+        f.write(' Outside Air Temperature ..... : %4.1f&deg;C  /  %4.1f&deg;F\n' % (wxDict['OUTTEMP_C'], wxDict['OUTTEMP_F']))
+    if LPS and wxDict['OUTTEMP_C'] is not None:
         if wxDict['OUTTEMP_C'] <= WC_CUTOFF_C and wxDict['OUTTEMP_C'] != wxDict['WC_C']:
             f.write(' Wind Chill Temperature ...... : %4.1f&deg;C  /  %4.1f&deg;F\n' % (wxDict['WC_C'], wxDict['WC_F']))
-        elif wxDict['THSW_C'] > 0 and wxDict['THSW_F'] < 255 and wxDict['THSW_C'] > wxDict['OUTTEMP_C']:
+        elif wxDict['THSW_C'] is not None and wxDict['THSW_C'] > 0 and wxDict['THSW_F'] < 255 and wxDict['THSW_C'] > wxDict['OUTTEMP_C']:
             f.write(' THSW Index .................. : %4.1f&deg;C  /  %4.1f&deg;F\n' % (wxDict['THSW_C'], wxDict['THSW_F']))
-        elif wxDict['HINDEX_C'] > 0 and wxDict['HINDEX_F'] < 255 and wxDict['HINDEX_C'] > wxDict['OUTTEMP_C']:
+        elif wxDict['HINDEX_C'] is not None and wxDict['HINDEX_C'] > 0 and wxDict['HINDEX_F'] < 255 and wxDict['HINDEX_C'] > wxDict['OUTTEMP_C']:
             f.write(' Heat Index .................. : %4.1f&deg;C  /  %4.1f&deg;F\n' % (wxDict['HINDEX_C'], wxDict['HINDEX_F']))
-    f.write(' Dew Point Temperature ....... : %4.1f&deg;C  /  %4.1f&deg;F\n' % (wxDict['DEWPOINT_C'], wxDict['DEWPOINT_F']))
+    if wxDict['DEWPOINT_F'] is None:
+        f.write(' Dew Point Temperature ....... : Not available/sensor error.\n')
+    else:
+        f.write(' Dew Point Temperature ....... : %4.1f&deg;C  /  %4.1f&deg;F\n' % (wxDict['DEWPOINT_C'], wxDict['DEWPOINT_F']))
     f.write(' Relative Humidity ........... : %d %%\n' % wxDict['OUTHUM_P'])
     f.write('\n')
     f.write('<b>BAROMETER</b>\n')
@@ -1843,9 +1874,11 @@ def writeWxDataAsText(fileName='wxdata.txt'):
             f.write(' NOTE: Rainfall last 24 hrs may be over-reading due to condensation.\n')
     else:
         f.write(" Temperature < -1&deg;C, today's rainfall data not available.\n")
-    if wxMinMax['OUTTEMP_MONTH_MAX_C'] > -1.0:
+    j = wxMinMax.get('OUTTEMP_MONTH_MAX_C')
+    if j is None or j > -1.0:
         f.write(padTextRight(' Rainfall ' + PRESENTMONTH + ' ', 30, '.') + ' : ' + padText(str(wxDict['MONTHRAIN_MM']), 6, ' ') + ' mm  /  %4.2f in\n' % mmToIn(wxDict['MONTHRAIN_MM']))
-    if wxMinMax['OUTTEMP_YEAR_MAX_C'] > -1.0:
+    j = wxMinMax.get('OUTTEMP_YEAR_MAX_C')
+    if j is None or j > -1.0:
         f.write(' Rainfall This Year .......... : ' + padText(str(wxDict['YEARRAIN_MM']), 6, ' ') + ' mm  /  %4.2f in\n' % mmToIn(wxDict['YEARRAIN_MM']))
     f.write('\n')
     f.write('<b>EVAPOTRANSPIRATION</b>\n')
@@ -1905,8 +1938,7 @@ def writeUIViewFile(fileName='uiview.txt'):
     f = open(fileName, 'w')
     s = wxDict['TIMESTAMP_APRS'] + '\n'
     s += wxDict['WINDDIR'] + '/' + padText(str(wxDict['WIND_MPH']), 3) + 'g' + padText(str(wxDict['GUST10_MPH']), 3)
-    b = '%g' % round(wxDict['OUTTEMP_F'], 0)
-    s += 't' + padText(b, 3)
+    s += 't%03d' % round(wxDict['OUTTEMP_F'])
     b = '%g' % round(wxDict['RAINFALL60_MM'] * 0.0393701 * 100, 0)
     s += 'r' + padText(b, 3)
     b = '%g' % round(wxDict['RAINFALL24H_MM'] * 0.0393701 * 100, 0)
@@ -2046,7 +2078,7 @@ def writeWxIconFile(fileName='wxIcon.html'):
     elif fc == 8:
         ft = 'Mostly clear'
     elif fc == 18:
-        ft = 'Mostly cloudy, snow/slush wossible within 12 hours'
+        ft = 'Mostly cloudy, snow/slush possible within 12 hours'
     elif fc == 19:
         ft = 'Mostly cloudy, rain or snow within 12 hours'
     elif fc == 22:
@@ -2902,11 +2934,11 @@ def updateWeatherCloud():
     # Optional fields with validity checks
     if -40 <= wxDict['DEWPOINT_C'] <= 60:
         params['dew'] = clean(wxDict['DEWPOINT_C'])
-    if -40 <= wxDict['WC_C'] <= 60:
+    if wxDict['WC_C'] is not None and -40 <= wxDict['WC_C'] <= 60:
         params['chill'] = clean(wxDict['WC_C'])
-    if -40 <= wxDict['HINDEX_C'] <= 60:
+    if wxDict['HINDEX_C'] is not None and -40 <= wxDict['HINDEX_C'] <= 60:
         params['heat'] = clean(wxDict['HINDEX_C'])
-    if -40 <= wxDict['THSW_C'] <= 60:
+    if wxDict['THSW_C'] is not None and -40 <= wxDict['THSW_C'] <= 60:
         params['thw'] = clean(wxDict['THSW_C'])
     if 0 <= wxDict['ET_DAY_MM'] <= 100:
         params['et'] = clean(wxDict['ET_DAY_MM'])
