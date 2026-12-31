@@ -16,7 +16,7 @@ import socket
 from dateutil.relativedelta import relativedelta
 from pathlib import Path
 
-PROGRAMVERSION = '20250825-RPi'
+PROGRAMVERSION = '20261231-RPi'
 PROGRAMNAME = 'WOSPi_' + PROGRAMVERSION
 BRAGLINE = ' Data proudly brought to you by <a href="https://www.annoyingdesigns.com/wospi/" target="_blank" class="url">WOSPi</a> and a very dedicated <a href="https://www.raspberrypi.org" target="_blank" class="url">Raspberry Pi</a>.\n'
 COMMISSIONDATE = '01.01.1970'
